@@ -16,7 +16,7 @@ def auc_components(u: np.ndarray, y: np.ndarray, p: np.ndarray, n: int):
     for i, j in runs(u):
         if j == i or y[i:j].min() == y[i:j].max():
             continue
-        num[u[i]] = roc_auc_score(y[i:j], p[i:j]) * (j - i)
+        num[u[i]] = roc_auc_score(y[i:j], p[i:j].astype(np.float64)) * (j - i)
         den[u[i]] = j - i
     return num, den
 
@@ -95,7 +95,9 @@ def evaluate(u: np.ndarray, y: np.ndarray, p: np.ndarray, n: int, seed: int = 0,
         )
         if 0 < like.sum() <= 100000 and result["like_rate"]:
             np.testing.assert_allclose(
-                result["ap"], average_precision_score(y[like, 1], p[like, 1]), rtol=1e-12
+                result["ap"],
+                average_precision_score(y[like, 1], p[like, 1].astype(np.float64)),
+                rtol=1e-12,
             )
     sampled = np.full((reps, 2), np.nan)
     for i, w in enumerate(draws(n, reps, seed)):

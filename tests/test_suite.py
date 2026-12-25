@@ -25,6 +25,12 @@ def test_real_updates_all_arms(cfg, prepared):
     ]
     assert len({v["params"] for v in runs}) == 1
     assert len({str([r["ids"] for r in v["diagnostics"]]) for v in runs}) == 1
+    grouped = [
+        read(root.parent / f / "group_diagnostics.json") for f in ("C0-" + report["fusion"], "D0")
+    ]
+    assert any(g["records"] for g in grouped[0].values())
+    matched = [{k: [r["ids"] for r in v["records"]] for k, v in g.items()} for g in grouped]
+    assert matched[0] == matched[1]
     assert runs[1]["vjp_calls"] > runs[0]["vjp_calls"]
     assert all(v["steps"] > 0 and v["summary"]["encoder"]["valid"] for v in runs)
     for cached in [True, False]:
