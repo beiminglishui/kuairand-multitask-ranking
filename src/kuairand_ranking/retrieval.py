@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from .config import Settings, read, seed_all, write
+from .config import ARMS, Settings, read, seed_all, write
 from .features import DAY, MS, RAND, TAGS, A, L, Shard, U, V, sequences
 
 
@@ -248,6 +248,8 @@ def gather(a: np.ndarray, order: np.ndarray) -> np.ndarray:
 
 def select(ids: np.ndarray, scores: np.ndarray, c: Settings, arm: str, fusion: str = "rrf"):
     """Stable descending score, event id ascending on ties. Padding ranks last."""
+    if arm not in ARMS:
+        raise ValueError(arm)
     base = ids[:, : c.pool]
     m = (base >= 0).sum(1)
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from .config import load
+from .config import ARMS, load
 from .data import prepare
 from .experiments import suite
 from .retrieval import pretrain
@@ -15,7 +15,9 @@ from .synthetic import generate
 
 def main():
     p = argparse.ArgumentParser(prog="kr")
-    p.add_argument("command", choices=["demo", "prepare", "pretrain", "run", "benchmark"])
+    p.add_argument(
+        "command", choices=["demo", "prepare", "pretrain", "run", "benchmark", "audit", "analyze"]
+    )
     p.add_argument("-c", "--config", action="append", default=[])
     p.add_argument("--work")
     p.add_argument("--device")
@@ -23,7 +25,7 @@ def main():
     p.add_argument("--warmup", type=int, default=5)
     p.add_argument("--iterations", type=int, default=50)
     p.add_argument("--concurrency", type=int, default=1)
-    p.add_argument("--arm", default="D1")
+    p.add_argument("--arm", choices=sorted(ARMS), default="D1")
     p.add_argument("--cached", action="store_true")
     a = p.parse_args()
     c = load(*((["configs/experiments/demo.toml"] if a.command == "demo" else []) + a.config))
@@ -43,6 +45,16 @@ def main():
             pretrain(c, paths, seed)
     elif a.command in ("run", "demo"):
         suite(c, paths)
+    elif a.command == "audit":
+        from .audit import export
+
+        for seed in c.seeds:
+            export(c, paths, a.arm, seed)
+    elif a.command == "analyze":
+        from .experiments import reanalyze
+
+        for seed in c.seeds:
+            reanalyze(c, seed)
     elif a.command == "benchmark":
         from .benchmark import benchmark
 

@@ -15,7 +15,9 @@ from .training import predict, thresholds, train
 
 
 def arrays(path: Path):
-    table = pq.ParquetFile(path).read()
+    reader = pq.ParquetFile(path)
+    columns = [k for k in reader.schema.names if k != "ms"]
+    table = reader.read(columns=columns, use_threads=False)
     cols = {k: table[k].to_numpy() for k in table.column_names}
     p = np.column_stack([cols[k] for k in ("p", "r") if k in cols])
     y = np.column_stack([cols["view"], cols["like"]])
@@ -34,7 +36,7 @@ def analyze(c: Settings, files: dict[str, Path], cuts: list, seed: int) -> dict:
         cols, p, y, u, n = arrays(file)
         h = hashlib.sha256()
         for k in ("shard", "event", "user", "view", "like", "jac", "base"):
-            h.update(cols[k].tobytes())
+            h.update(np.ascontiguousarray(cols[k]))
         if fingerprint is not None and fingerprint != h.digest():
             raise ValueError("Unpaired predictions")
         fingerprint = h.digest()
@@ -117,6 +119,24 @@ def experiment(c: Settings, paths: list[Path], seed: int) -> dict:
         report[stage] = analyze(c, items, cuts, seed)
     write(root.parent / "report.json", report)
     return report
+
+
+def reanalyze(c: Settings, seed: int) -> dict:
+    """Rebuild statistics from sealed per-row predictions, with no training."""
+    dest = c.root / str(seed)
+    existing = read(dest / "report.json")
+    result = {k: existing[k] for k in ("seed", "synthetic", "cuts", "fusion")}
+    for stage in ("test", "random"):
+        files = {}
+        for arm in existing[stage]["metrics"]:
+            folder = arm + "-" + existing["fusion"] if arm == "C0" else arm
+            path = dest / folder / (stage + ".parquet")
+            if not path.exists():
+                raise FileNotFoundError(path)
+            files[arm] = path
+        result[stage] = analyze(c, files, existing["cuts"], seed)
+    write(dest / "reanalyzed.json", result)
+    return result
 
 
 def suite(c: Settings, paths: list[Path]) -> None:

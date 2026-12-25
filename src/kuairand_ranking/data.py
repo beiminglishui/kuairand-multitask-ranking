@@ -19,6 +19,16 @@ def sources(c: Settings) -> list[Path]:
     logs = sorted([*base.glob("log_standard_*27k*.csv"), *base.glob("log_random_*27k*.csv")])
     if not logs:
         raise FileNotFoundError(f"Missing KuaiRand log files at {base}")
+    if not c.synthetic:
+        required = {"log_random_4_22_to_5_08_27k.csv"} | {
+            f"log_standard_{period}_27k_part{i}.csv"
+            for period in ("4_08_to_4_21", "4_22_to_5_08")
+            for i in (1, 2)
+        }
+        if {f.name for f in logs} != required:
+            raise ValueError(
+                "Expected official 27K filenames and all four standard parts plus one random file"
+            )
     return [*logs, base / "video_features_basic_27k.csv"]
 
 
@@ -53,7 +63,11 @@ def partition(c: Settings, files: list[Path]) -> None:
                 return f"CASE WHEN {name} IN ('0','1') THEN {name}::INT ELSE -1 END"
 
             tab = "coalesce(try_cast(tab as BIGINT),-1)" if "tab" in names else "-1"
-            flag = f"coalesce(try_cast(is_rand AS INT),{rand})" if "is_rand" in names else str(rand)
+            flag = (
+                f"CASE WHEN coalesce(is_rand::INT,{rand})={rand} THEN {rand} ELSE -1 END"
+                if "is_rand" in names
+                else str(rand)
+            )
             parts.append(f"""SELECT user_id::BIGINT u,video_id::BIGINT v,{tab} scene,
                 time_ms::BIGINT ms,date::INT dt,{flag} rnd,{label("long_view")} lv,{label("is_like")} lk,
                 {n} src,ordinality line_no FROM read_csv({quote(f)},header=true,all_varchar=true) WITH ORDINALITY""")
@@ -67,8 +81,8 @@ def partition(c: Settings, files: list[Path]) -> None:
             raise ValueError("duplicate video")
         db.execute(f"""COPY (WITH logs AS ({" UNION ALL ".join(parts)})
             SELECT u,v,coalesce(a,-1) a,scene,ms,
-            (ms+{c.offset_hours * 3600000})//86400000 AS d,rnd,lv,lk,tags,dt,src,line_no,u%{c.shards} AS bucket
-            FROM logs LEFT JOIN videos USING(v) ORDER BY bucket)
+            (ms+{c.offset_hours * 3600000})//86400000 AS d,rnd,lv,lk,tags,dt,src,line_no,(u//{c.user_mod})%{c.shards} AS bucket
+            FROM logs LEFT JOIN videos USING(v) WHERE u%{c.user_mod}=0 OR u IS NULL ORDER BY bucket)
             TO {quote(stage)} (FORMAT parquet, PARTITION_BY(bucket), COMPRESSION zstd, OVERWRITE_OR_IGNORE)""")
     os.replace(stage, c.root / "raw_parts")
 

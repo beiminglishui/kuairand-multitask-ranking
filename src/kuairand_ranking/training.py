@@ -46,7 +46,8 @@ def stream(
         s = Shard.open(path)
         rows, ids, scores = cached(c, dest, s)
         if train:
-            ix = rng.permutation(len(rows))
+            eligible = np.flatnonzero(s.x[rows, DAY] < c.days[2] - c.delay + 1)
+            ix = rng.permutation(eligible)
         elif stage == "val":
             ix = np.flatnonzero(s.x[rows, DAY] < c.days[3])
         else:
@@ -94,7 +95,17 @@ def train(c: Settings, paths: list[Path], root: Path, arm: str, fusion: str, des
     if c.device.startswith("cuda"):
         torch.cuda.reset_peak_memory_stats(c.device)
 
+    # Buffer step statistics to the same checkpoint boundary as the optimizer.
+    samples = []
+
     def save():
+        if samples:
+            folder = dest / "batches"
+            folder.mkdir(parents=True, exist_ok=True)
+            tmp = folder / "writing.partial"
+            pq.write_table(pa.Table.from_pylist(samples), tmp, compression="zstd")
+            tmp.replace(folder / f"{state['steps']:010d}.parquet")
+            samples.clear()
         if c.device.startswith("cuda"):
             state["peak_gpu"] = max(state["peak_gpu"], torch.cuda.max_memory_allocated(c.device))
         save_state(checkpoint, dict(model=model.state_dict(), optimizer=opt.state_dict(), **state))
@@ -128,6 +139,18 @@ def train(c: Settings, paths: list[Path], root: Path, arm: str, fusion: str, des
             for task in range(2):
                 state["valid"][task] += valid[task]
                 state["positive"][task] += pos[task]
+            samples.append(
+                dict(
+                    step=state["steps"],
+                    epoch=epoch,
+                    shard=part,
+                    view_valid=valid[0],
+                    like_valid=valid[1],
+                    view_pos=pos[0],
+                    like_pos=pos[1],
+                    loss=float(sum(active).detach()) if active else 0.0,
+                )
+            )
             if record:
                 state["diagnostics"].append(
                     dict(
@@ -147,6 +170,8 @@ def train(c: Settings, paths: list[Path], root: Path, arm: str, fusion: str, des
                 state["seconds"] += perf_counter() - start
                 save()
                 start = perf_counter()
+        if not state["steps"]:
+            raise ValueError("No mature training labels in configured window")
         state.update(epoch=epoch + 1, offset=0, seconds=state["seconds"] + perf_counter() - start)
         save()
         print(arm, fusion, epoch + 1, state["steps"], flush=True)
@@ -196,6 +221,8 @@ def predict(
             )
             if arm not in ("Single", "Matched"):
                 row["r"] = pred[:, 1]
+            for key in ("pool", "scored", "unique", "base"):
+                row[key] = row[key].astype("int32")
             table = pa.table(row)
             if writer is None:
                 writer = pq.ParquetWriter(tmp, table.schema, compression="zstd")
@@ -227,8 +254,10 @@ def thresholds(c: Settings, paths: list[Path], root: Path) -> list:
             d = cache_path(root, start, path)
             if not (d / "ready.json").exists():
                 continue
-            _, ids, values = cached(c, d, Shard.open(path))
-            for loc in chunks(np.arange(len(ids)), c.batch):
+            s = Shard.open(path)
+            rows, ids, values = cached(c, d, s)
+            eligible = np.flatnonzero(s.x[rows, DAY] < c.days[2] - c.delay + 1)
+            for loc in chunks(eligible, c.batch):
                 _, m = select(ids[loc], values[loc], c, "D0")
                 hist.update(m["jac"][~m["shortfall"]].tolist())
                 counts.update(

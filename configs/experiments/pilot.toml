@@ -1,0 +1,9 @@
+# Reduced run on a deterministic user subset over all days. Keeps real history lengths.
+work = "runs/pilot"
+arms = ["C0","D0"]
+seeds = [17]
+epochs = 1
+bootstrap = 50
+cache_scores = false
+user_mod = 101
+shards = 16

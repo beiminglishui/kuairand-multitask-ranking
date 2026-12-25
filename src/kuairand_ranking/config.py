@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 import torch
 
+ARMS = {"Single", "Matched", "A", "B", "C", "C0", "C1", "D", "D0", "D1", "Swap"}
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -54,12 +56,14 @@ class Settings:
     alpha: float
     arms: list[str]
     cache_scores: bool = True
+    user_mod: int = 1
 
     def __post_init__(self):
         if len(self.days) != 5 or sorted(set(self.days)) != self.days:
             raise ValueError("dates")
         if (
             min(
+                self.user_mod,
                 self.delay,
                 self.shards,
                 self.short,
@@ -90,6 +94,12 @@ class Settings:
             raise ValueError("invalid retrieval or model sizes")
         if not 0 <= self.alpha <= 1 or len(self.weights) != 2 or min(self.weights) <= 0:
             raise ValueError("weights")
+        if self.delay > self.days[2] - self.days[1]:
+            raise ValueError("delay leaves no mature training examples")
+        if not self.arms or not set(self.arms) <= ARMS:
+            raise ValueError("arms")
+        if not self.seeds or len(set(self.seeds)) != len(self.seeds):
+            raise ValueError("seeds")
         if not self.fusions or not set(self.fusions) <= {"rrf", "norm", "quota"}:
             raise ValueError("fusion")
 
