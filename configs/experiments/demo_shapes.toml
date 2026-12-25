@@ -1,0 +1,9 @@
+# Real sequence widths with a small embedding table.
+short = 50
+lookback = 10000
+k = 128
+pool = 192
+recent = 144
+work = "runs/demo-shapes"
+arms = ["C0","D0","D1"]
+cache_scores = false

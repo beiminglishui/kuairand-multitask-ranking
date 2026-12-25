@@ -9,6 +9,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from .config import Settings, read, write
+from .diagnostics import grouped
 from .evaluation import contrasts, evaluate, groups, interval
 from .retrieval import pretrain
 from .training import predict, thresholds, train
@@ -111,6 +112,8 @@ def experiment(c: Settings, paths: list[Path], seed: int) -> dict:
         arm = {"C": "C0", "D": "D0"}.get(key, key)
         folder = root.parent / (arm + "-" + fusion if arm == "C0" else arm)
         model = train(c, paths, root, arm, fusion, folder)
+        if arm in ("C0", "D0"):
+            grouped(c, paths, root, arm, fusion, model, cuts, folder)
         for stage, paths_by_arm in files.items():
             paths_by_arm[arm] = predict(c, paths, root, model, arm, fusion, stage, folder)
         del model
