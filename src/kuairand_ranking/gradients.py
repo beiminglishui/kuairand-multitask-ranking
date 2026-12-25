@@ -10,10 +10,10 @@ from torch import Tensor
 from torch.nn import Parameter
 
 
-def dot(a: list, b: list) -> Tensor:
+def dot(a: list, b: list, zero: Tensor) -> Tensor:
     return sum(
         (torch.sum(x * y) for x, y in zip(a, b) if x is not None and y is not None),
-        next(t for t in a + b if t is not None).new_zeros(()),
+        zero,
     )
 
 
@@ -21,8 +21,9 @@ def project(a: list, b: list) -> list:
     """Simultaneous projection against ORIGINAL vectors, with unused entries treated as zero."""
     if not any(x is not None for x in a + b):
         return [None] * len(a)
-    ab = dot(a, b).clamp_max(0)
-    aa, bb = dot(a, a), dot(b, b)
+    zero = next(t for t in a + b if t is not None).new_zeros(())
+    ab = dot(a, b, zero).clamp_max(0)
+    aa, bb = dot(a, a, zero), dot(b, b, zero)
 
     def scale(z):
         return 1 - ab / torch.where(z > 0, z, torch.ones_like(z))
@@ -40,7 +41,8 @@ def diagnostic(a: list, b: list) -> dict:
     if not any(g is not None for g in a + b):
         x = y = z = 0.0
     else:
-        x, y, z = map(float, torch.stack([dot(a, a), dot(b, b), dot(a, b)]))
+        zero = next(t for t in a + b if t is not None).new_zeros(())
+        x, y, z = map(float, torch.stack([dot(a, a, zero), dot(b, b, zero), dot(a, b, zero)]))
     x, y = math.sqrt(x), math.sqrt(y)
     return dict(view=x, like=y, ratio=x / y if y else None, cos=z / (x * y) if x * y else None)
 

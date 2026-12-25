@@ -31,7 +31,7 @@ def partition(c: Settings, files: list[Path]) -> None:
     stage = c.root / "partition"
     with duckdb.connect() as db:
         db.execute(
-            f"SET memory_limit={quote(c.memory)}; SET threads={c.threads}; SET preserve_insertion_order=false; SET partitioned_write_max_open_files=16; SET temp_directory={quote(c.root / 'spill')}"
+            f"SET memory_limit={quote(c.memory)}; SET threads={c.threads}; SET preserve_insertion_order=true; SET partitioned_write_max_open_files=64; SET temp_directory={quote(c.root / 'spill')}"
         )
 
         def columns(f):
@@ -68,7 +68,7 @@ def partition(c: Settings, files: list[Path]) -> None:
         db.execute(f"""COPY (WITH logs AS ({" UNION ALL ".join(parts)})
             SELECT u,v,coalesce(a,-1) a,scene,ms,
             (ms+{c.offset_hours * 3600000})//86400000 AS d,rnd,lv,lk,tags,dt,src,line_no,u%{c.shards} AS bucket
-            FROM logs LEFT JOIN videos USING(v))
+            FROM logs LEFT JOIN videos USING(v) ORDER BY bucket)
             TO {quote(stage)} (FORMAT parquet, PARTITION_BY(bucket), COMPRESSION zstd, OVERWRITE_OR_IGNORE)""")
     os.replace(stage, c.root / "raw_parts")
 
@@ -121,4 +121,3 @@ def prepare(c: Settings) -> list[Path]:
     if not all(totals[[2, 4, 6]]):
         raise ValueError("Missing standard train, validation or test data")
     return paths
-

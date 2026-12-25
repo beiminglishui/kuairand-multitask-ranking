@@ -227,7 +227,7 @@ def select(ids: np.ndarray, scores: np.ndarray, c: Settings, arm: str, fusion: s
     left, right = gather(base, a[:, : c.k]), gather(base, b[:, : c.k])
     # Counting intersections by sorted event id avoids a batch x K x K tensor.
     overlap = np.fromiter(
-        (len(set(l[l >= 0]).intersection(r)) for l, r in zip(left, right)), int, len(ids)
+        (len(set(vec[vec >= 0]).intersection(r)) for vec, r in zip(left, right)), int, len(ids)
     )
     k = np.minimum(m, c.k)
     union = 2 * k - overlap
