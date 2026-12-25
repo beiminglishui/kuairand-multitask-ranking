@@ -1,0 +1,13 @@
+raw = "data/KuaiRand-27K/data"
+work = "runs/27k"
+synthetic = false
+dates = ["2022-04-08","2022-04-15","2022-04-29","2022-05-04","2022-05-09"]
+offset_hours = 8
+delay = 1
+feedback = true
+random_history = true
+shards = 1024
+memory = "4GB"
+threads = 4
+tag_limit = 4
+fold_days = 4

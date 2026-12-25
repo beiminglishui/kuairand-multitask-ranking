@@ -1,0 +1,5 @@
+seeds = [17, 43, 97]
+bootstrap = 1000
+fusions = ["rrf","norm","quota"]
+alpha = 0.5
+arms = ["Single","Matched","A","B","C0","C1","D0","D1","Swap"]

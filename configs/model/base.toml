@@ -1,0 +1,15 @@
+short = 50
+lookback = 10000
+pool = 192
+recent = 144
+k = 128
+dim = 32
+heads = 4
+buckets = 65536
+batch = 128
+epochs = 2
+lr = 0.001
+weights = [1.0, 1.0]
+device = "cpu"
+checkpoint_steps = 10000
+diagnostic_batches = 16
