@@ -94,6 +94,7 @@ def sequences(
     """Return item columns, [log age, two outcomes, two known bits] and padding mask."""
     valid = ids >= 0
     h = s.x[ids.clip(min=0)]
+    h[~valid] = -1
     known = (h[:, :, L : P + 1] >= 0) & (
         (s.x[q, DAY, None] - h[:, :, DAY] >= c.delay) & valid & c.feedback
     )[:, :, None]

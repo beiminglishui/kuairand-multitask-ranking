@@ -1,0 +1,3 @@
+# Retain per-shard fingerprints, regenerate identical scores in RAM on each pass.
+cache_scores = false
+work = "runs/replay"

@@ -1,5 +1,6 @@
 """Inverted postings, chronological scorer updates and deterministic Top-K."""
 
+import hashlib
 import os
 from bisect import bisect_left
 from collections import defaultdict
@@ -9,7 +10,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from .config import Settings, seed_all, write
+from .config import Settings, read, seed_all, write
 from .features import DAY, MS, RAND, TAGS, A, L, Shard, U, V, sequences
 
 
@@ -95,6 +96,7 @@ def score(models: list[Scorer], s: Shard, q: np.ndarray, ids: np.ndarray, c: Set
         scores = -np.log1p(np.maximum(0, s.x[q, MS, None] - s.x[ids.clip(min=0), MS])).astype(
             np.float32
         )
+        scores[ids < 0] = 0
         return np.stack([scores, scores], axis=2)
     pairs, valid = pair_features(s, q, ids, c)
     out = [models[0](pairs, valid)[0], models[1](pairs[:, : c.pool], valid[:, : c.pool])[0]]
@@ -131,6 +133,46 @@ def query_rows(s: Shard, c: Settings, start: int, end: int) -> np.ndarray:
 
 def cache_path(root: Path, start: int, shard: Path) -> Path:
     return root / str(start) / shard.name
+
+
+def materialize(
+    c: Settings, s: Shard, rows: np.ndarray, locked: list[Scorer], cold: bool, dest: Path | None
+):
+    """Use memory maps for a persistent cache, or bounded shard-local arrays for replay."""
+
+    def alloc(name, dtype, shape):
+        if dest is None:
+            return np.empty(shape, dtype=dtype)
+        return np.lib.format.open_memmap(dest / (name + ".npy"), "w+", dtype, shape=shape)
+
+    idx = Index(s)
+    shape = (len(rows), 2 * c.pool)
+    ids = alloc("ids", np.int32, shape)
+    scores = alloc("scores", np.float32, (*shape, 2))
+    for b in chunks(np.arange(len(rows)), c.batch):
+        ids[b] = idx.candidates(rows[b], c)
+        scores[b] = score(locked, s, rows[b], ids[b], c, cold)
+    h = hashlib.sha256()
+    for arr in (rows, ids, scores):
+        if dest is not None and isinstance(arr, np.memmap):
+            arr.flush()
+        h.update(arr)
+    return ids, scores, h.hexdigest()
+
+
+def cached(c: Settings, dest: Path, s: Shard):
+    rows = np.load(dest / "rows.npy", mmap_mode="r")
+    if c.cache_scores:
+        return (
+            rows,
+            np.load(dest / "ids.npy", mmap_mode="r"),
+            np.load(dest / "scores.npy", mmap_mode="r"),
+        )
+    cold = read(dest.parent / "complete.json")["cold"]
+    ids, scores, fp = materialize(c, s, rows, frozen(dest.parent, c), cold, None)
+    if fp != read(dest / "ready.json")["fingerprint"]:
+        raise ValueError("Replay changed candidate IDs or scores. Use persistent scores.")
+    return rows, ids, scores
 
 
 def pretrain(c: Settings, paths: list[Path], seed: int) -> Path:
@@ -188,19 +230,10 @@ def pretrain(c: Settings, paths: list[Path], seed: int) -> Path:
                 continue
             dest.mkdir(exist_ok=True, parents=True)
             np.save(dest / "rows.npy", rows)
-            idx = Index(s)
-            shape = (len(rows), 2 * c.pool)
-            ids = np.lib.format.open_memmap(dest / "ids.npy", "w+", np.int32, shape=shape)
-            scores = np.lib.format.open_memmap(
-                dest / "scores.npy", "w+", np.float32, shape=(*shape, 2)
-            )
-            for b in chunks(np.arange(len(rows)), c.batch):
-                ids[b] = idx.candidates(rows[b], c)
-                scores[b] = score(locked, s, rows[b], ids[b], c, cutoff == c.days[1])
-            ids.flush()
-            scores.flush()
-            del ids, scores
-            write(dest / "ready.json", dict(n=len(rows)))
+            fingerprint = materialize(
+                c, s, rows, locked, cutoff == c.days[1], dest if c.cache_scores else None
+            )[2]
+            write(dest / "ready.json", dict(n=len(rows), fingerprint=fingerprint))
         write(
             folder / "complete.json",
             dict(train_end_exclusive=cutoff, start=start, stop=stop, cold=cutoff == c.days[1]),
@@ -225,7 +258,7 @@ def select(ids: np.ndarray, scores: np.ndarray, c: Settings, arm: str, fusion: s
     x, y = scores[:, : c.pool].transpose(2, 0, 1)
     a, b = order(base, x), order(base, y)
     left, right = gather(base, a[:, : c.k]), gather(base, b[:, : c.k])
-    # Counting intersections by sorted event id avoids a batch x K x K tensor.
+    # Counting intersections by event id avoids a batch x K x K tensor.
     overlap = np.fromiter(
         (len(set(vec[vec >= 0]).intersection(r)) for vec, r in zip(left, right)), int, len(ids)
     )

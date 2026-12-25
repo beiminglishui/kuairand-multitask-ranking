@@ -13,7 +13,7 @@ from .config import Settings, read, write
 from .features import DAY, RAND, Shard
 from .gradients import backward
 from .models import Ranker, batch, losses
-from .retrieval import Index, cache_path, frozen, pair_features, select
+from .retrieval import Index, cache_path, cached, frozen, pair_features, select
 from .training import restore, stream, sync
 
 
@@ -42,9 +42,7 @@ def benchmark(c: Settings, paths: list, args) -> dict:
         if not (dest / "ready.json").exists():
             continue
         s = Shard.open(path)
-        rows, ids, scores = [
-            np.load(dest / (name + ".npy"), mmap_mode="r") for name in ("rows", "ids", "scores")
-        ]
+        rows, ids, scores = cached(c, dest, s)
         loc = np.flatnonzero((s.x[rows, DAY] >= c.days[3]) & (s.x[rows, RAND] == 0))
         if len(loc):
             break

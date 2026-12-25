@@ -53,6 +53,7 @@ class Settings:
     fusions: list[str]
     alpha: float
     arms: list[str]
+    cache_scores: bool = True
 
     def __post_init__(self):
         if len(self.days) != 5 or sorted(set(self.days)) != self.days:

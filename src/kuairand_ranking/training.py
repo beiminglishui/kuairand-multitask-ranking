@@ -15,7 +15,7 @@ from .config import Settings, read, seed_all, write
 from .features import DAY, MS, RAND, L, P, Shard, U
 from .gradients import backward, gate_stats, summarize
 from .models import Ranker, batch, losses
-from .retrieval import cache_path, chunks, save_state, select
+from .retrieval import cache_path, cached, chunks, save_state, select
 
 
 def sync(c: Settings):
@@ -44,9 +44,7 @@ def stream(
         if not (dest / "ready.json").exists():
             continue
         s = Shard.open(path)
-        rows, ids, scores = [
-            np.load(dest / (name + ".npy"), mmap_mode="r") for name in ("rows", "ids", "scores")
-        ]
+        rows, ids, scores = cached(c, dest, s)
         if train:
             ix = rng.permutation(len(rows))
         elif stage == "val":
@@ -229,9 +227,7 @@ def thresholds(c: Settings, paths: list[Path], root: Path) -> list:
             d = cache_path(root, start, path)
             if not (d / "ready.json").exists():
                 continue
-            ids, values = [
-                np.load(d / (name + ".npy"), mmap_mode="r") for name in ("ids", "scores")
-            ]
+            _, ids, values = cached(c, d, Shard.open(path))
             for loc in chunks(np.arange(len(ids)), c.batch):
                 _, m = select(ids[loc], values[loc], c, "D0")
                 hist.update(m["jac"][~m["shortfall"]].tolist())
