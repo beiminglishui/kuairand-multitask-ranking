@@ -13,7 +13,6 @@
 
 - **检索对照**　两组复用候选池和两套冻结分数，每个任务读取相同条数的历史。另设一组交换两路历史并重训，检验任务与历史是否匹配。
 - **优化对照**　交叉改变检索和 PCGrad，按参数块记录投影前的梯度、门控和标签分布。用配对 Bootstrap 估计长播 GAUC 与点赞 AP 的差异区间。
-- **实验状态**　已在 CPU 上用合成数据执行训练、分析、续训和压测。真实数据效果、成本、显著性与 GPU 性能均待验证。仓库不含数据或模型权重。
 
 [快速启动](#快速启动) · [数据协议](docs/data_protocol.md) · [模型实现](docs/architecture.md) · [对照设计](docs/experiment_design.md) · [统计方法](docs/evaluation.md) · [复现与成本](docs/reproducibility.md)
 
